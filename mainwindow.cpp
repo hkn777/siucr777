@@ -1,7 +1,13 @@
 #include "mainwindow.h"
 #include "ui_mainwindow.h"
-#include <QDebug>
-#include "math.h"
+#include "aboutdialog.h"
+#include "searchdialog.h"
+#include "replacedialog.h"
+#include "QFileDialog"
+#include "QMessageBox"
+#include "QTextStream"
+#include "QColorDialog"
+#include "QFontDialog"
 
 MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent)
@@ -9,41 +15,38 @@ MainWindow::MainWindow(QWidget *parent)
 {
     ui->setupUi(this);
 
-    btnNums={{Qt::Key_0,ui->num0},
-             {Qt::Key_1,ui->num1},
-             {Qt::Key_2,ui->num2},
-             {Qt::Key_3,ui->num3},
-             {Qt::Key_4,ui->num4},
-             {Qt::Key_5,ui->num5},
-             {Qt::Key_6,ui->num6},
-             {Qt::Key_7,ui->num7},
-             {Qt::Key_8,ui->num8},
-             {Qt::Key_9,ui->num9},
-               };
+    textChanged=false;
 
+    statusLabel.setMaximumWidth(180);
+    statusLabel.setText("length:"+QString::number(0)+"  ;lines:"+QString::number(1));
+    ui->statusbar->addPermanentWidget(&statusLabel);
 
-    connect(ui->num0,SIGNAL(clicked()),this,SLOT(btnNumClicked()));
-    connect(ui->num1,SIGNAL(clicked()),this,SLOT(btnNumClicked()));
-    connect(ui->num2,SIGNAL(clicked()),this,SLOT(btnNumClicked()));
-    connect(ui->num3,SIGNAL(clicked()),this,SLOT(btnNumClicked()));
-    connect(ui->num4,SIGNAL(clicked()),this,SLOT(btnNumClicked()));
-    connect(ui->num5,SIGNAL(clicked()),this,SLOT(btnNumClicked()));
-    connect(ui->num6,SIGNAL(clicked()),this,SLOT(btnNumClicked()));
-    connect(ui->num7,SIGNAL(clicked()),this,SLOT(btnNumClicked()));
-    connect(ui->num8,SIGNAL(clicked()),this,SLOT(btnNumClicked()));
-    connect(ui->num9,SIGNAL(clicked()),this,SLOT(btnNumClicked()));
+    statusCursorLabel.setMaximumWidth(150);
+    statusCursorLabel.setText("Ln:"+QString::number(0)+"  ;Col:"+QString::number(1));
+    ui->statusbar->addPermanentWidget(&statusCursorLabel);
 
-    connect(ui->btnPlus,SIGNAL(clicked()),this,SLOT(btnBinaryOperatorClicked()));
-    connect(ui->btnSubtract,SIGNAL(clicked()),this,SLOT(btnBinaryOperatorClicked()));
-    connect(ui->btnMulti,SIGNAL(clicked()),this,SLOT(btnBinaryOperatorClicked()));
-    connect(ui->btnDivide,SIGNAL(clicked()),this,SLOT(btnBinaryOperatorClicked()));
+    QLabel *author = new QLabel(ui->statusbar);
+    author->setText("hkn");
+    ui->statusbar->addPermanentWidget(author);
 
-    connect(ui->btnSquare,SIGNAL(clicked()),this,SLOT(btnUaryOperatorClicked()));
-    connect(ui->btnFen,SIGNAL(clicked()),this,SLOT(btnUaryOperatorClicked()));
-    connect(ui->btnSqrt,SIGNAL(clicked()),this,SLOT(btnUaryOperatorClicked()));
-    connect(ui->btnPercentage,SIGNAL(clicked()),this,SLOT(btnUaryOperatorClicked()));
-    connect(ui->btnZhuan,SIGNAL(clicked()),this,SLOT(btnUaryOperatorClicked()));
+    ui->actionCopy->setEnabled(false);
+    ui->actionUndo->setEnabled(false);
+    ui->actionRedo->setEnabled(false);
+    ui->actionCut->setEnabled(false);
+    ui->actionPaste->setEnabled(false);
 
+    QPlainTextEdit::LineWrapMode mode=ui->textEdit->lineWrapMode();
+    if(mode==QTextEdit::NoWrap){
+        ui->textEdit->setLineWrapMode(QPlainTextEdit::WidgetWidth);
+        ui->actionLineWrap->setCheckable(false);
+    }
+    else{
+        ui->textEdit->setLineWrapMode(QPlainTextEdit::NoWrap);
+        ui->actionLineWrap->setCheckable(true);
+    }
+
+    ui->actionShowStatusBar->setChecked(true);
+    ui->actionShowToolbar->setChecked(true);
 }
 
 MainWindow::~MainWindow()
@@ -51,163 +54,298 @@ MainWindow::~MainWindow()
     delete ui;
 }
 
-void MainWindow::btnNumClicked()
+void MainWindow::on_actionAbout_triggered()
 {
-    QString digit=qobject_cast<QPushButton*>(sender())->text();
-    if(digit=="0"&&operand=="0")
-        digit="";
-    if(digit!="0"&&operand=="0")
-        operand="";
-    operand+=digit;
-    ui->display->setText(operand);
-
+    AboutDialog dlg;
+    dlg.exec();
 }
 
-void MainWindow::on_btnPeriod_clicked()
+
+void MainWindow::on_actionFind_triggered()
 {
-    if(!operand.contains("."))
-        operand=operand+qobject_cast<QPushButton*>(sender())->text();
-    ui->display->setText(operand);
+    searchdialog dlg(this,ui->textEdit);
+    dlg.exec();
 }
 
-void MainWindow::on_btnDel_clicked()
+
+void MainWindow::on_actionReplace_triggered()
 {
-    operand=operand.left(operand.length()-1);
-    ui->display->setText(operand);
+    replacedialog dlg(this,ui->textEdit);
+    dlg.exec();
 }
 
-void MainWindow::on_btnC_clicked()
+
+void MainWindow::on_actionNew_triggered()
 {
-    operand.clear();
-    operands.clear();
-    opcode.clear();
-    opcodes.clear();
-    ui->display->setText(operand);
-    ui->statusbar->showMessage(QString("operands is %1,opcode is %2").arg(operands.size()).arg(opcodes.size()));
+    if(!userEditConfirmed())
+        return;
+
+    filePath="";
+    ui->textEdit->clear();
+    this->setWindowTitle(tr("新建文本文件 - 编辑器"));
+
+    textChanged=false;
 }
 
-void MainWindow::on_btnCE_clicked()
-{
-    operand.clear();
-    ui->display->setText(operand);
-}
 
-void MainWindow::keyPressEvent(QKeyEvent *event)
+void MainWindow::on_actionOpen_triggered()
 {
-    foreach(auto btnKey ,btnNums.keys()){
-        if(event->key()==btnKey)
-            btnNums[btnKey]->animateClick();
+    if(!userEditConfirmed())
+        return;
+
+    QString filename = QFileDialog::getOpenFileName(this,"打开文件",".",tr(" Text files(*.txt) ;;All(*.*)"));
+    QFile file(filename);
+
+    if(!file.open(QFile::ReadOnly|QFile::Text)){
+        QMessageBox::warning(this,".","打开文件失败");
+        return;
     }
-    if(event->key()==Qt::Key_Period)
-        ui->btnPeriod->animateClick();
-    if(event->key()==Qt::Key_Backspace)
-        ui->btnDel->animateClick();
+    filePath=filename;
+
+    QTextStream in(&file);
+    QString text = in.readAll();
+    ui->textEdit->insertPlainText(text);
+    file.close();
+
+    this->setWindowTitle(QFileInfo(filename).absoluteFilePath());
+
+    textChanged=false;
 }
 
-QString MainWindow::calculation(bool *ok)
+
+void MainWindow::on_actionSave_triggered()
 {
-    double result =0;
-    if(operands.size()==2 && opcodes.size()>0){
-        //取操作数
-        double operand1 = operands.front().toDouble();
-        operands.pop_front();
-        double operand2 = operands.front().toDouble();
-        operands.pop_front();
+    if(filePath ==""){
+        QString filename = QFileDialog::getSaveFileName(this,"保存文件",".",tr(" Text files(*.txt) "));
 
-        //取操作符
-        QString op = opcodes.front();
-        opcodes.pop_front();
-
-        if(op == "+"){
-            result = operand1+operand2;
+        QFile file(filename);
+        if(!file.open(QFile::WriteOnly|QFile::Text)){
+            QMessageBox::warning(this,"..","打开文件失败");
+            return;
         }
-        else if(op == "-"){
-            result = operand1-operand2;
-        }
-        else if(op == "×"){
-            result = operand1*operand2;
-        }
-        else if(op == "/"){
-            result = operand1/operand2;
-        }
-
-        operands.push_back(QString::number(result));
-
-        ui->statusbar->showMessage(QString("operands is %1,opcode is %2").arg(operands.size()).arg(opcodes.size()));
+        file.close();
+        filePath=filename;
     }
-    else
-        ui->statusbar->showMessage(QString("operands is %1,opcode is %2").arg(operands.size()).arg(opcodes.size()));
-    return QString::number(result);
+    QFile file(filePath);
+
+    if(!file.open(QFile::WriteOnly|QFile::Text)){
+        QMessageBox::warning(this,"..","打开文件失败");
+        return;
+    }
+
+    QTextStream out(&file);
+    QString text =ui->textEdit->toPlainText();
+    out<<text;
+    file.flush();
+    file.close();
+
+    this->setWindowTitle(QFileInfo(filePath).absoluteFilePath());
+
+    textChanged=false;
 }
 
-void MainWindow::btnBinaryOperatorClicked()
+
+void MainWindow::on_actionSaveAs_triggered()
 {
-    QString opcode=qobject_cast<QPushButton*>(sender())->text();
-    qDebug()<<opcode;
+    QString filename = QFileDialog::getSaveFileName(this,"保存文件",".",tr(" Text files(*.txt) "));
 
-    if(operand != ""){
-        operands.push_back(operand);
-        operand="";
-
-        opcodes.push_back(opcode);
-
-        QString result=calculation();
-
-        ui->display->setText(result);
+    QFile file(filename);
+    if(!file.open(QFile::WriteOnly|QFile::Text)){
+        QMessageBox::warning(this,"..","打开文件失败");
+        return;
     }
+    filePath=filename;
+    QTextStream out(&file);
+    QString text =ui->textEdit->toPlainText();
+    out<<text;
+    file.flush();
+    file.close();
+
+    this->setWindowTitle(QFileInfo(filePath).absoluteFilePath());
+
 }
 
-void MainWindow::btnUaryOperatorClicked()
+
+void MainWindow::on_textEdit_textChanged()
 {
-    if(operand!=""&&operands.size()==0){
-
-        double result=operand.toDouble();
-
-        operand="";
-
-        QString op=qobject_cast<QPushButton*>(sender())->text();
-
-        if(op=="%")
-            result /=100.0;
-        else if (op=="1/X")
-            result =1/result;
-        else if (op=="X^2")
-            result =result*result;
-        else if (op=="√")
-            result =sqrt(result);
-        else if (op=="+/-")
-            result=-result;
-
-        ui->display->setText(QString::number(result));
-        operands.push_back(QString::number(result));
+    if(!textChanged){
+        this->setWindowTitle("*"+this->windowTitle());
+        textChanged=true;
     }
-    else if(operands.size()!=0)
-    {
-        double result = operands.front().toDouble();
-        QString op=qobject_cast<QPushButton*>(sender())->text();
 
-        if(op=="%")
-            result /=100.0;
-        else if (op=="1/X")
-            result =1/result;
-        else if (op=="X^2")
-            result =result*result;
-        else if (op=="√")
-            result =sqrt(result);
-        else if (op=="+/-")
-            result=-result;
-
-        ui->display->setText(QString::number(result));
-        operands.push_back(QString::number(result));
-    }
+    statusLabel.setText("length"+ QString::number(ui->textEdit->toPlainText().length())+"lines:"+QString::number(ui->textEdit->document()->lineCount()));
 }
 
-void MainWindow::on_btnEqual_clicked()
+bool MainWindow::userEditConfirmed()
 {
-    if(operand!=""){
-        operands.push_back(operand);
-        operand="";
+    if(textChanged){
+        QString path=(filePath !="")?filePath:"无标题.txt";
+
+        QMessageBox msg(this);
+        msg.setIcon(QMessageBox::Question);
+        msg.setWindowTitle("...");
+        msg.setWindowFlag(Qt::Drawer);
+        msg.setText("是否更改保存到\n\"" + path + "\" ?");
+        msg.setStandardButtons(QMessageBox::Yes|QMessageBox::No|QMessageBox::Cancel);
+        int r=msg.exec();
+        switch(r){
+        case QMessageBox::Yes:
+            on_actionSave_triggered();
+            break;
+        case QMessageBox::No:
+            textChanged=false;
+            break;
+        case QMessageBox::Cancel:
+            return false;
+        }
     }
-    QString result=calculation();
-    ui->display->setText(result);
+    return true;
 }
+
+
+void MainWindow::on_actionUndo_triggered()
+{
+    ui->textEdit->undo();
+}
+
+
+void MainWindow::on_actionRedo_triggered()
+{
+    ui->textEdit->redo();
+}
+
+
+void MainWindow::on_actionCut_triggered()
+{
+    ui->textEdit->cut();
+    ui->actionPaste->setEnabled(true);
+}
+
+
+void MainWindow::on_actionCopy_triggered()
+{
+    ui->textEdit->copy();
+    ui->actionPaste->setEnabled(true);
+}
+
+
+void MainWindow::on_actionPaste_triggered()
+{
+    ui->textEdit->paste();
+}
+
+
+void MainWindow::on_textEdit_copyAvailable(bool b)
+{
+    ui->actionCopy->setEnabled(b);
+    ui->actionCut->setEnabled(b);
+}
+
+
+void MainWindow::on_textEdit_redoAvailable(bool b)
+{
+    ui->actionRedo->setEnabled(b);
+}
+
+
+void MainWindow::on_textEdit_undoAvailable(bool b)
+{
+    ui->actionUndo->setEnabled(b);
+}
+
+
+void MainWindow::on_actionFontColor_triggered()
+{
+    QColor color =QColorDialog::getColor(Qt::black,this,"选择颜色");
+    if(color.isValid()){
+        ui->textEdit->setStyleSheet(QString("QPlainTextEdit{color:%1}").arg(color.name()));
+    }
+}
+
+
+void MainWindow::on_actionFontBackgroundColor_triggered()
+{
+
+}
+
+
+void MainWindow::on_actionBackgroundColor_triggered()
+{
+    QColor color =QColorDialog::getColor(Qt::black,this,"选择颜色");
+    if(color.isValid()){
+        ui->textEdit->setStyleSheet(QString("QPlainTextEdit{background-color:%1}").arg(color.name()));
+    }
+}
+
+
+void MainWindow::on_actionLineWrap_triggered()
+{
+    QPlainTextEdit::LineWrapMode mode=ui->textEdit->lineWrapMode();
+    if(mode==QTextEdit::NoWrap){
+        ui->textEdit->setLineWrapMode(QPlainTextEdit::WidgetWidth);
+        ui->actionLineWrap->setCheckable(true);
+    }
+    else{
+        ui->textEdit->setLineWrapMode(QPlainTextEdit::NoWrap);
+        ui->actionLineWrap->setCheckable(false);
+    }
+}
+
+
+void MainWindow::on_actionFont_triggered()
+{
+    bool ok=false;
+    QFont font=QFontDialog::getFont(&ok,this);
+    if(ok)
+        ui->textEdit->setFont(font);
+}
+
+
+void MainWindow::on_actionShowToolbar_triggered()
+{
+    bool visible=ui->toolBar->isVisible();
+    ui->toolBar->setVisible(!visible);
+    ui->actionShowToolbar->setChecked(!visible);
+}
+
+
+void MainWindow::on_actionShowStatusBar_triggered()
+{
+    bool visible=ui->statusbar->isVisible();
+    ui->statusbar->setVisible(!visible);
+    ui->actionShowToolbar->setChecked(!visible);
+}
+
+
+void MainWindow::on_actionSelectAll_triggered()
+{
+    ui->textEdit->selectAll();
+}
+
+
+void MainWindow::on_actionExit_triggered()
+{
+    if(userEditConfirmed())
+        exit(0);
+}
+
+
+void MainWindow::on_textEdit_cursorPositionChanged()
+{
+    int col=0;
+    int ln=0;
+    int flg=-1;
+    int pos=ui->textEdit->textCursor().position();
+    QString text=ui->textEdit->toPlainText();
+    for(int i=0;i<pos;i++){
+        if(text[i]=='\n'){
+            ln++;
+            flg=i;
+        }
+    }
+    flg ++;
+    col=pos-flg;
+    statusCursorLabel.setText("Ln:"+QString::number(ln+1)+"  ;Col:"+QString::number(col+1));
+
+}
+

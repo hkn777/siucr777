@@ -1,0 +1,21 @@
+<RCC>
+    <qresource prefix="/">
+        <file>img/add.png</file>
+        <file>img/back.png</file>
+        <file>img/copy.png</file>
+        <file>img/cut.png</file>
+        <file>img/export.png</file>
+        <file>img/file-add.png</file>
+        <file>img/file-open.png</file>
+        <file>img/forward.png</file>
+        <file>img/save.png</file>
+        <file>img/search.png</file>
+        <file>img/3状态栏.png</file>
+        <file>img/smls icon_工具栏.png</file>
+        <file>img/替换.png</file>
+        <file>img/显示行号.png</file>
+        <file>img/粘贴.png</file>
+        <file>img/自动换行.png</file>
+        <file>img/字体颜色.png</file>
+    </qresource>
+</RCC>
